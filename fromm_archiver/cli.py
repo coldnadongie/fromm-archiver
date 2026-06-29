@@ -114,6 +114,13 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=60,
         help="Per-file timeout for media downloads, in seconds. Default 60.",
     )
+    parser.add_argument(
+        "--page-delay",
+        type=float,
+        default=0.5,
+        help="Delay between message page fetches in seconds, simulating "
+        "natural scroll-up behavior. Set to 0 for max speed. Default 0.5.",
+    )
     return parser.parse_args(argv)
 
 
@@ -190,6 +197,7 @@ def main(argv: list[str] | None = None) -> int:
                 client.iter_all_messages(
                     room.host_chat_room_id,
                     max_messages=args.limit_per_room,
+                    page_delay=args.page_delay,
                 )
             )
         except FrommApiError as exc:

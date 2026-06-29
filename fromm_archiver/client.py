@@ -445,13 +445,20 @@ class FrommClient:
         *,
         page_size: int = 100,
         max_messages: int | None = None,
+        page_delay: float = 0.5,
     ) -> Iterable[Message]:
         """Walk backwards through message history until we run out.
 
         fromm returns messages newest-first; we keep fetching older pages by
         passing the current oldest timestamp as find_end_at until a page comes
         back empty or shorter than page_size.
+
+        A small delay is added between page fetches to mimic the real client
+        scrolling up to load older messages, which keeps the request pattern
+        natural and avoids hammering the server. Set page_delay=0 to disable.
         """
+        import time
+
         yielded = 0
         find_end: str | None = None
         while True:
@@ -471,6 +478,8 @@ class FrommClient:
             if not oldest or len(page) < page_size:
                 break
             find_end = oldest
+            if page_delay:
+                time.sleep(page_delay)
 
     def get_chat_token(self) -> str:
         """GET /v2/user/chatToken.
