@@ -1,0 +1,59 @@
+# Credentials & session tokens (contains live access/refresh tokens)
+.fromm_session.json
+*-session.json
+session*.json
+
+# Archive output (your private chat data + downloaded media)
+fromm-archive/
+fromm-archive-*/
+*-archive/
+archive/
+
+# Any downloaded media
+media/
+*.m4a
+*.mp4
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.mov
+*.webm
+
+# SQLite databases (device backups)
+*.sqlite
+*.sqlite3
+*.db
+*.db-shm
+*.db-wal
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+env/
+.tox/
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Local-only data (never commit - your private chat data + credentials)
+/.session/
+/archive/
+/data/

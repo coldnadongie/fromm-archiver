@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fromm-archiver"
+version = "0.1.0"
+description = "Standalone archiver for fromm (frommyarti.com) fan chats. No adb, no app."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "fromm-archiver" }]
+dependencies = ["cryptography>=3.0"]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+fromm-archiver = "fromm_archiver.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["fromm_archiver*"]
