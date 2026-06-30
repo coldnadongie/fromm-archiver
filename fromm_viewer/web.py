@@ -494,7 +494,8 @@ async function loadMoreMessages() {
 function setupScrollPagination() {
   const messagesEl = document.getElementById('messages');
   messagesEl.onscroll = () => {
-    // When scrolled near the top, load older messages
+    // Don't paginate when in a special view (date filter or search)
+    if (dateFilter || searchActive) return;
     if (messagesEl.scrollTop < 100 && !loadingMoreMessages) {
       loadMoreMessages();
     }
