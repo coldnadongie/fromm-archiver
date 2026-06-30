@@ -27,6 +27,7 @@ class ArchiveHandler(BaseHTTPRequestHandler):
     """Per-request handler. The store is stashed on the class by make_server."""
 
     store: ArchiveStore  # set by run()
+    include_fan: bool = True  # set by run()
 
     # --- routing ---
 
@@ -106,6 +107,9 @@ class ArchiveHandler(BaseHTTPRequestHandler):
             all_messages = [m for m in all_messages if m.created_at < before]
 
         page = all_messages[-limit:] if limit < len(all_messages) else all_messages
+        if not self.include_fan:
+            page = [m for m in page if m.user_type != "fan"]
+            all_messages = [m for m in all_messages if m.user_type != "fan"]
         serialized = [self._serialize_message(m) for m in page]
 
         has_more = len(all_messages) > limit
@@ -147,6 +151,8 @@ class ArchiveHandler(BaseHTTPRequestHandler):
         q = (query or "").lower().strip()
         matches = []
         for msg in self.store.messages(room):
+            if not self.include_fan and msg.user_type == "fan":
+                continue
             if q and q in (msg.content or "").lower() and not msg.raw.get("deletedAt"):
                 matches.append(msg)
         matches.reverse()  # newest first
@@ -275,10 +281,12 @@ class ArchiveHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def run(archive_dir: str | Path, *, host: str = "0.0.0.0", port: int = 7215, ip_printer=None) -> None:
+def run(archive_dir: str | Path, *, host: str = "0.0.0.0", port: int = 7215,
+         ip_printer=None, include_fan: bool = True) -> None:
     """Serve an archive directory. Blocks until interrupted."""
     store = ArchiveStore(Path(archive_dir))
     ArchiveHandler.store = store  # type: ignore[attr-defined]
+    ArchiveHandler.include_fan = include_fan  # type: ignore[attr-defined]
 
     # Extend mimetypes for the audio types Python's stdlib sometimes misses.
     mimetypes.add_type("audio/mp4", ".m4a")

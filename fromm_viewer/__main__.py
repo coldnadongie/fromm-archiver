@@ -47,8 +47,24 @@ def main(argv=None):
         "--port", "-p", type=int, default=7215,
         help="Port to listen on (default: 7215).",
     )
+    parser.add_argument(
+        "--no-fan", action="store_true",
+        help="Hide fan-sent messages (yours). Also excludes them from zip exports.",
+    )
+    parser.add_argument(
+        "--export-zip", metavar="FILE", default=None,
+        help="Export the archive as a zip file and exit. Pair with --no-fan for a "
+        "share-friendly copy without your messages.",
+    )
     args = parser.parse_args(argv)
-    run(args.archive, host=args.host, port=args.port, ip_printer=_local_ips)
+
+    if args.export_zip:
+        from .exporter import export_zip
+        export_zip(args.archive, args.export_zip, include_fan=not args.no_fan)
+        return 0
+
+    run(args.archive, host=args.host, port=args.port, ip_printer=_local_ips,
+        include_fan=not args.no_fan)
     return 0
 
 
