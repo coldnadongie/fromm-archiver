@@ -60,11 +60,17 @@ INDEX_HTML = r"""<!doctype html>
   .topbar-sub { font-size: 12px; color: var(--text-5); font-weight: 400; }
 
   /* Search bar */
-  .search-bar {
+  .search-bar, .date-bar {
     display: none; align-items: center; gap: 8px; padding: 6px 12px;
     background: var(--surface-1); border-bottom: 1px solid var(--line); flex-shrink: 0;
   }
-  .search-bar.open { display: flex; }
+  .search-bar.open, .date-bar.open { display: flex; }
+  .date-bar input[type="date"] {
+    flex: 1; background: var(--surface-2); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 12px; color: var(--text-1); font: inherit; font-size: 15px;
+    color-scheme: dark;
+  }
+  .date-bar input[type="date"]:focus { outline: none; border-color: var(--primary); }
   .search-bar input {
     flex: 1; background: var(--surface-2); border: 1px solid var(--line);
     border-radius: 8px; padding: 8px 12px; color: var(--text-1); font: inherit; font-size: 15px;
@@ -212,8 +218,17 @@ INDEX_HTML = r"""<!doctype html>
       <button class="topbar-btn" onclick="toggleSearch()" aria-label="Search">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
       </button>
+      <button class="topbar-btn" onclick="toggleDatePicker()" aria-label="Date">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+      </button>
       <button class="topbar-btn" onclick="navigate('media', currentRoom?.slug)" aria-label="Media">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+      </button>
+    </div>
+    <div class="date-bar" id="date-bar">
+      <input type="date" id="date-picker" onchange="jumpToDate(this.value)">
+      <button class="topbar-btn" onclick="clearDateFilter()" aria-label="Clear date">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
     <div class="search-bar" id="search-bar">
@@ -617,6 +632,50 @@ function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 function linkify(h){return h.replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" style="color:var(--primary)">$1</a>');}
 
 // Start
+// ===== Date picker =====
+let dateFilter = null;
+
+function toggleDatePicker() {
+  const bar = document.getElementById('date-bar');
+  if (bar.classList.contains('open')) {
+    clearDateFilter();
+  } else {
+    closeSearch();
+    bar.classList.add('open');
+    // Set default to the newest message date
+    if (currentMessages.length) {
+      const newest = currentMessages[currentMessages.length - 1];
+      document.getElementById('date-picker').value = (newest.createdAt || '').slice(0, 10);
+    }
+  }
+}
+
+function jumpToDate(dateStr) {
+  if (!dateStr || !currentMessages.length) return;
+  dateFilter = dateStr;
+  rerenderChatFromDate(dateStr);
+}
+
+function clearDateFilter() {
+  dateFilter = null;
+  document.getElementById('date-bar').classList.remove('open');
+  document.getElementById('date-picker').value = '';
+  rerenderChat();
+}
+
+function rerenderChatFromDate(dateStr) {
+  // Find messages from the picked date onward and render them
+  const messagesEl = document.getElementById('messages');
+  let msgs = currentMessages.filter(m => {
+    if (!m.createdAt) return false;
+    return m.createdAt.slice(0, 10) >= dateStr;
+  });
+  if (!settings.showFan) msgs = msgs.filter(m => m.userType !== 'fan');
+  renderMessages(msgs, messagesEl, currentRoom);
+  // Scroll to the first message of that date (top)
+  messagesEl.scrollTop = 0;
+}
+
 loadRooms();
 </script>
 </body>
