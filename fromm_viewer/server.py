@@ -101,18 +101,24 @@ class ArchiveHandler(BaseHTTPRequestHandler):
         query = up.parse_qs(up.urlparse(self.path).query)
         limit = min(int(query.get("limit", ["100"])[0]), 500)
         before = query.get("before", [None])[0]
+        start_at = query.get("findStartAt", [None])[0]
 
         all_messages = list(self.store.messages(room))
         if before:
             all_messages = [m for m in all_messages if m.created_at < before]
-
-        page = all_messages[-limit:] if limit < len(all_messages) else all_messages
+        if start_at:
+            all_messages = [m for m in all_messages if m.created_at >= start_at]
+            # When jumping to a date, we want the oldest messages from that
+            # date onward (first page), not the newest.
+            page = all_messages[:limit]
+        else:
+            page = all_messages[-limit:] if limit < len(all_messages) else all_messages
         if not self.include_fan:
             page = [m for m in page if m.user_type != "fan"]
             all_messages = [m for m in all_messages if m.user_type != "fan"]
         serialized = [self._serialize_message(m) for m in page]
 
-        has_more = len(all_messages) > limit
+        has_more = len(all_messages) > len(page)
         oldest = serialized[0]["createdAt"] if serialized else None
 
         self._send_json(200, {
