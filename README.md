@@ -5,7 +5,7 @@ A standalone archiver for fromm (frommyarti.com) chats. Logs in with your email 
 ## Setup
 
 ```bash
-pip install cryptography
+pip install cryptography tqdm
 ```
 
 ## Archive your chats
