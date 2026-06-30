@@ -668,17 +668,27 @@ function clearDateFilter() {
   rerenderChat();
 }
 
-function rerenderChatFromDate(dateStr) {
-  // Find messages from the picked date onward and render them
+async function rerenderChatFromDate(dateStr) {
+  // Fetch messages from the server starting at the picked date
   const messagesEl = document.getElementById('messages');
-  let msgs = currentMessages.filter(m => {
-    if (!m.createdAt) return false;
-    return m.createdAt.slice(0, 10) >= dateStr;
-  });
+  messagesEl.innerHTML = '<div class="empty">jumping to ' + dateStr + '...</div>';
+
+  // The API returns newest-first within a range. We want everything from
+  // dateStr onward (up to 500 messages for a reasonable load).
+  const startISO = dateStr + 'T00:00:00.000Z';
+  const res = await fetch(`/api/rooms/${encodeURIComponent(currentRoom.slug)}/messages?limit=500&findStartAt=${encodeURIComponent(startISO)}`);
+  const data = await res.json();
+  let msgs = data.messages || [];
   if (!settings.showFan) msgs = msgs.filter(m => m.userType !== 'fan');
+
+  if (!msgs.length) {
+    messagesEl.innerHTML = '<div class="empty">No messages from ' + dateStr + ' onward.</div>';
+    return;
+  }
+
   renderMessages(msgs, messagesEl, currentRoom);
-  // Scroll to the first message of that date (top)
-  messagesEl.scrollTop = 0;
+  // Scroll to the oldest message of that date (top of the rendered list)
+  setTimeout(() => { messagesEl.scrollTop = 0; }, 200);
 }
 
 loadRooms();
