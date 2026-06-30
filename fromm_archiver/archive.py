@@ -233,6 +233,7 @@ def download_media_for_room(
     room: ChatRoom,
     *,
     timeout: int = 60,
+    on_progress=None,
 ) -> tuple[int, int]:
     """Download every media URL referenced in a room's messages.jsonl.
 
@@ -240,6 +241,9 @@ def download_media_for_room(
     the archive root), and preserves the original URL under `<field>_original`.
     Returns (count, bytes_downloaded). Idempotent: existing files are kept and
     their URLs are still rewritten on a re-run.
+
+    If on_progress is provided, it is called as on_progress(done, total, bytes)
+    after each file attempt, so the caller can print a rolling status.
     """
     out_dir = room_dir(root, room)
     jsonl = out_dir / "messages.jsonl"
@@ -257,25 +261,31 @@ def download_media_for_room(
         except json.JSONDecodeError:
             continue
 
-    downloaded = 0
-    bytes_total = 0
+    # Count total media items for progress reporting
+    all_items = []
     for row in rows:
         for field_path, url in list(_media_urls_for(row)):
-            local = _content_addressed_path(media_root, url, row.get("type"))
-            try:
-                size = _download(url, local, timeout=timeout)
-            except (urllib.error.URLError, OSError) as exc:
-                # Leave the original URL untouched if the download failed; the
-                # viewer can fall back to the remote URL.
-                continue
-            if size:
-                downloaded += 1
-                bytes_total += size
-            # Rewrite to a path relative to the archive root, so the viewer
-            # can resolve it regardless of where the archive gets moved.
-            rel = local.relative_to(root)
-            _set_nested(row, field_path, str(rel).replace("\\", "/"))
-            _set_nested(row, f"{field_path}_original", url)
+            all_items.append((row, field_path, url))
+    total = len(all_items)
+
+    downloaded = 0
+    bytes_total = 0
+    for i, (row, field_path, url) in enumerate(all_items, 1):
+        local = _content_addressed_path(media_root, url, row.get("type"))
+        try:
+            size = _download(url, local, timeout=timeout)
+        except (urllib.error.URLError, OSError):
+            if on_progress:
+                on_progress(i, total, bytes_total)
+            continue
+        if size:
+            downloaded += 1
+            bytes_total += size
+        rel = local.relative_to(root)
+        _set_nested(row, field_path, str(rel).replace("\\", "/"))
+        _set_nested(row, f"{field_path}_original", url)
+        if on_progress:
+            on_progress(i, total, bytes_total)
 
     # Rewrite the file in place with the localized paths. We preserve arrival
     # order and write atomically.

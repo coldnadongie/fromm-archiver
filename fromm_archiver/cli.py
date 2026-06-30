@@ -214,9 +214,13 @@ def main(argv: list[str] | None = None) -> int:
         total_messages += len(collected)
 
         if not args.no_media:
+            def _media_progress(done, total, b):
+                print(f"\r  media {done}/{total} ({_human_bytes(b)})          ", end="", file=sys.stderr, flush=True)
             count, bytes_dl = download_media_for_room(
-                args.output, room, timeout=args.media_timeout
+                args.output, room, timeout=args.media_timeout, on_progress=_media_progress
             )
+            if count:
+                print(file=sys.stderr)  # newline after rolling counter
             profile_bytes = archive_room_profile_pics(
                 args.output, room, timeout=args.media_timeout
             )
