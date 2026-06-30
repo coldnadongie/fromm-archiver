@@ -288,6 +288,7 @@ let oldestTimestamp = null;
 let loadingMoreMessages = false;
 let hasNewerMessages = false;
 let newestTimestamp = null;
+let suppressScrollToBottom = false;  // set during date jumps
 let scrollPositions = {}; // preserve scroll per room/screen
 
 // ===== Settings =====
@@ -355,11 +356,19 @@ async function route() {
     const target = wasNewRoom ? 'bottom' : scrollPositions['chat-' + route.slug];
     // Scroll to bottom in multiple passes because images/media load async
     // and change scrollHeight after the initial render.
-    if (target === 'bottom') {
+    if (target === 'bottom' && !suppressScrollToBottom) {
       for (const delay of [50, 200, 600, 1500]) {
         setTimeout(() => {
           const el = document.getElementById('messages');
           if (el) el.scrollTop = el.scrollHeight;
+        }, delay);
+      }
+    } else if (target === 'bottom' && suppressScrollToBottom) {
+      // Date jump: scroll to TOP (oldest) instead
+      for (const delay of [50, 200, 600]) {
+        setTimeout(() => {
+          const el = document.getElementById('messages');
+          if (el) el.scrollTop = 0;
         }, delay);
       }
     } else {
@@ -691,6 +700,7 @@ function toggleDatePicker() {
 async function jumpToDate(dateStr) {
   if (!dateStr || !currentRoom) return;
   dateFilter = dateStr;
+  suppressScrollToBottom = true;  // we want to see the oldest, not newest
   const messagesEl = document.getElementById('messages');
   messagesEl.innerHTML = '<div class="empty">jumping...</div>';
 
@@ -720,11 +730,15 @@ async function jumpToDate(dateStr) {
   loadingMoreMessages = false;
 
   renderMessages(msgs, messagesEl, currentRoom);
-  setTimeout(() => { messagesEl.scrollTop = 0; }, 200);
+  // Force scroll to top (oldest message) — override any pending scroll timers
+  const forceScrollTop = () => { messagesEl.scrollTop = 0; };
+  forceScrollTop();
+  for (const d of [10, 50, 100, 300, 600]) setTimeout(forceScrollTop, d);
 }
 
 function clearDateFilter() {
   dateFilter = null;
+  suppressScrollToBottom = false;
   document.getElementById('date-bar').classList.remove('open');
   document.getElementById('date-picker').value = '';
   // Reload the room from scratch (newest page)
