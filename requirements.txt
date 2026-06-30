@@ -1,2 +1,2 @@
-cryptography
-tqdm
+cryptography>=41.0,<47
+tqdm>=4.65,<5
