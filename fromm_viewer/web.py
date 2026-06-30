@@ -289,6 +289,7 @@ let loadingMoreMessages = false;
 let hasNewerMessages = false;
 let newestTimestamp = null;
 let suppressScrollToBottom = false;  // set during date jumps
+let jumpInProgress = false;  // suppress scroll pagination during date jump
 let scrollPositions = {}; // preserve scroll per room/screen
 
 // ===== Settings =====
@@ -473,6 +474,11 @@ async function rerenderChat(scrollToBottom = true) {
     let msgs = currentMessages;
     if (!settings.showFan) msgs = msgs.filter(m => m.userType !== 'fan');
     renderMessages(msgs, messagesEl, currentRoom);
+    if (scrollToBottom && !suppressScrollToBottom) {
+      const forceBottom = () => { messagesEl.scrollTop = messagesEl.scrollHeight; };
+      forceBottom();
+      for (const d of [50, 200, 600]) setTimeout(forceBottom, d);
+    }
   }
 }
 
@@ -535,7 +541,7 @@ async function loadNewerMessages() {
 function setupScrollPagination() {
   const messagesEl = document.getElementById('messages');
   messagesEl.onscroll = () => {
-    if (searchActive) return;
+    if (searchActive || jumpInProgress) return;
     const el = messagesEl;
     // Load older messages when scrolled near top
     if (el.scrollTop < 100 && !loadingMoreMessages && hasMoreMessages) {
@@ -700,7 +706,8 @@ function toggleDatePicker() {
 async function jumpToDate(dateStr) {
   if (!dateStr || !currentRoom) return;
   dateFilter = dateStr;
-  suppressScrollToBottom = true;  // we want to see the oldest, not newest
+  suppressScrollToBottom = true;
+  jumpInProgress = true;
   const messagesEl = document.getElementById('messages');
   messagesEl.innerHTML = '<div class="empty">jumping...</div>';
 
@@ -724,6 +731,7 @@ async function jumpToDate(dateStr) {
 
   currentMessages = msgs;
   hasMoreMessages = data.hasOlder || false;
+
   hasNewerMessages = data.hasNewer || false;
   oldestTimestamp = msgs.length ? msgs[0].createdAt : null;
   newestTimestamp = msgs.length ? msgs[msgs.length - 1].createdAt : null;
@@ -734,6 +742,13 @@ async function jumpToDate(dateStr) {
   const forceScrollTop = () => { messagesEl.scrollTop = 0; };
   forceScrollTop();
   for (const d of [10, 50, 100, 300, 600]) setTimeout(forceScrollTop, d);
+  // Re-enable scroll pagination after the jump settles
+  setTimeout(() => {
+    jumpInProgress = false;
+    // If we're near the top, trigger an older-messages load
+    const el = document.getElementById('messages');
+    if (el && el.scrollTop < 100 && hasMoreMessages) loadMoreMessages();
+  }, 700);
 }
 
 function clearDateFilter() {
@@ -741,10 +756,10 @@ function clearDateFilter() {
   suppressScrollToBottom = false;
   document.getElementById('date-bar').classList.remove('open');
   document.getElementById('date-picker').value = '';
-  // Reload the room from scratch (newest page)
+  // Reload the room from scratch (newest page, scroll to bottom)
   if (currentRoom) {
     loadRoom(currentRoom.slug).then(() => {
-      rerenderChat();
+      rerenderChat(true);
       setupScrollPagination();
     });
   }
@@ -752,7 +767,6 @@ function clearDateFilter() {
 
 // ===== Pagination (both directions) =====
 async function loadMoreMessages() {
-  // Load OLDER messages (scroll up)
   if (loadingMoreMessages || !hasMoreMessages || !currentRoom || !oldestTimestamp) return;
   loadingMoreMessages = true;
   const messagesEl = document.getElementById('messages');
@@ -764,8 +778,9 @@ async function loadMoreMessages() {
   const older = data.messages || [];
   if (older.length) {
     currentMessages = [...older, ...currentMessages];
-    hasMoreMessages = data.hasOlder || false;
     oldestTimestamp = currentMessages[0].createdAt;
+    hasMoreMessages = data.hasOlder || false;
+
   } else {
     hasMoreMessages = false;
   }
@@ -773,14 +788,12 @@ async function loadMoreMessages() {
 
   renderMessagesFiltered(messagesEl);
   requestAnimationFrame(() => {
-    const newScrollHeight = messagesEl.scrollHeight;
-    messagesEl.scrollTop = prevScrollTop + (newScrollHeight - prevScrollHeight);
+    messagesEl.scrollTop = prevScrollTop + (messagesEl.scrollHeight - prevScrollHeight);
   });
   loadingMoreMessages = false;
 }
 
 async function loadNewerMessages() {
-  // Load NEWER messages (scroll down, after date jump)
   if (loadingMoreMessages || !hasNewerMessages || !currentRoom || !newestTimestamp) return;
   loadingMoreMessages = true;
   const messagesEl = document.getElementById('messages');
@@ -792,8 +805,8 @@ async function loadNewerMessages() {
   const newer = data.messages || [];
   if (newer.length) {
     currentMessages = [...currentMessages, ...newer];
-    hasNewerMessages = data.hasNewer || false;
     newestTimestamp = currentMessages[currentMessages.length - 1].createdAt;
+    hasNewerMessages = data.hasNewer || false;
   } else {
     hasNewerMessages = false;
   }
@@ -819,7 +832,7 @@ function renderMessagesFiltered(messagesEl) {
 function setupScrollPagination() {
   const messagesEl = document.getElementById('messages');
   messagesEl.onscroll = () => {
-    if (searchActive) return;
+    if (searchActive || jumpInProgress) return;
     const el = messagesEl;
     if (el.scrollTop < 100 && !loadingMoreMessages && hasMoreMessages) {
       loadMoreMessages();
