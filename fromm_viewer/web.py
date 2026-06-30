@@ -286,6 +286,8 @@ let searchActive = false;
 let hasMoreMessages = false;
 let oldestTimestamp = null;
 let loadingMoreMessages = false;
+let hasNewerMessages = false;
+let newestTimestamp = null;
 let scrollPositions = {}; // preserve scroll per room/screen
 
 // ===== Settings =====
@@ -419,6 +421,7 @@ async function loadRoom(slug) {
   hasMoreMessages = data.hasMore || false;
   oldestTimestamp = data.oldestTimestamp || null;
   loadingMoreMessages = false;
+  hasNewerMessages = false;  // normal entry starts at newest
   delete mediaCache[slug];
 }
 
@@ -491,13 +494,47 @@ async function loadMoreMessages() {
   loadingMoreMessages = false;
 }
 
+async function loadNewerMessages() {
+  if (loadingMoreMessages || !hasNewerMessages || !currentRoom || !newestTimestamp) return;
+  loadingMoreMessages = true;
+  const messagesEl = document.getElementById('messages');
+  const prevScrollHeight = messagesEl.scrollHeight;
+  const prevScrollTop = messagesEl.scrollTop;
+
+  // Fetch messages newer than our newest, using 'before' from the end of the room
+  // Actually we need messages AFTER newestTimestamp. The API doesn't have an 'after'
+  // param, so we fetch with findStartAt and take the ones we don't have yet.
+  const res = await fetch(`/api/rooms/${encodeURIComponent(currentRoom.slug)}/messages?limit=100&findStartAt=${encodeURIComponent(newestTimestamp)}`);
+  const data = await res.json();
+  const newer = (data.messages || []).filter(m => m.createdAt > newestTimestamp);
+  if (newer.length) {
+    currentMessages = [...currentMessages, ...newer];
+    hasNewerMessages = data.hasMore || false;
+    newestTimestamp = currentMessages[currentMessages.length - 1].createdAt;
+  } else {
+    hasNewerMessages = false;
+  }
+
+  rerenderChat(false);
+  requestAnimationFrame(() => {
+    const newScrollHeight = messagesEl.scrollHeight;
+    messagesEl.scrollTop = prevScrollTop;
+  });
+  loadingMoreMessages = false;
+}
+
 function setupScrollPagination() {
   const messagesEl = document.getElementById('messages');
   messagesEl.onscroll = () => {
-    // Don't paginate when in a special view (date filter or search)
-    if (dateFilter || searchActive) return;
-    if (messagesEl.scrollTop < 100 && !loadingMoreMessages) {
+    if (searchActive) return;
+    const el = messagesEl;
+    // Load older messages when scrolled near top
+    if (el.scrollTop < 100 && !loadingMoreMessages && hasMoreMessages) {
       loadMoreMessages();
+    }
+    // Load newer messages when scrolled near bottom (after a date jump)
+    if (dateFilter && el.scrollTop + el.clientHeight >= el.scrollHeight - 100 && !loadingMoreMessages && hasNewerMessages) {
+      loadNewerMessages();
     }
   };
 }
@@ -670,14 +707,11 @@ function clearDateFilter() {
 }
 
 async function rerenderChatFromDate(dateStr) {
-  // Fetch messages from the server starting at the picked date
   const messagesEl = document.getElementById('messages');
   messagesEl.innerHTML = '<div class="empty">jumping to ' + dateStr + '...</div>';
 
-  // The API returns newest-first within a range. We want everything from
-  // dateStr onward (up to 500 messages for a reasonable load).
   const startISO = dateStr + 'T00:00:00.000Z';
-  const res = await fetch(`/api/rooms/${encodeURIComponent(currentRoom.slug)}/messages?limit=500&findStartAt=${encodeURIComponent(startISO)}`);
+  const res = await fetch(`/api/rooms/${encodeURIComponent(currentRoom.slug)}/messages?limit=100&findStartAt=${encodeURIComponent(startISO)}`);
   const data = await res.json();
   let msgs = data.messages || [];
   if (!settings.showFan) msgs = msgs.filter(m => m.userType !== 'fan');
@@ -687,8 +721,15 @@ async function rerenderChatFromDate(dateStr) {
     return;
   }
 
+  // Replace current messages with this page and set up both-direction pagination
+  currentMessages = msgs;
+  hasMoreMessages = false;  // we jumped past older messages, don't auto-load them
+  hasNewerMessages = data.hasMore || false;
+  newestTimestamp = msgs.length ? msgs[msgs.length - 1].createdAt : null;
+  oldestTimestamp = msgs.length ? msgs[0].createdAt : null;
+  loadingMoreMessages = false;
+
   renderMessages(msgs, messagesEl, currentRoom);
-  // Scroll to the oldest message of that date (top of the rendered list)
   setTimeout(() => { messagesEl.scrollTop = 0; }, 200);
 }
 
