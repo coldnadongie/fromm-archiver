@@ -57,3 +57,6 @@ Thumbs.db
 /.session/
 /archive/
 /data/
+
+# Device ID cache
+.fromm_device_id
