@@ -510,6 +510,11 @@ function toggleSearch() {
   rerenderChat();
 }
 function doSearch(q) { rerenderChat(); }
+function closeSearch() {
+  searchActive = false;
+  document.getElementById('search-bar').classList.remove('open');
+  document.getElementById('search-input').value = '';
+}
 
 // ===== Media screen =====
 async function loadMedia(slug) {
