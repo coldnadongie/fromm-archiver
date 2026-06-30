@@ -99,7 +99,7 @@ INDEX_HTML = r"""<!doctype html>
   .settings-btn svg { width: 20px; height: 20px; color: var(--text-3); flex-shrink: 0; }
 
   /* ===== Messages ===== */
-  .messages { flex: 1; overflow-y: auto; padding: 16px 0 calc(20px + var(--safe-bottom)); }
+  .messages { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 16px 0 calc(20px + var(--safe-bottom)); }
   .messages-inner { max-width: 720px; margin: 0 auto; padding: 0 16px; }
   .empty { color: var(--text-5); text-align: center; padding: 60px 20px; }
   .day-sep { display: flex; align-items: center; gap: 12px; margin: 20px 0 12px; }
