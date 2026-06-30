@@ -21,23 +21,26 @@ def export_zip(archive_dir: str | Path, output_file: str | Path, *, include_fan:
             the meta.json message counts are adjusted.
     """
     archive = Path(archive_dir).resolve()
-    out = Path(output_file)
+    out = Path(output_file).resolve()
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    def archive_files():
+        for path in sorted(archive.rglob("*")):
+            if path.is_file() and path.resolve() != out:
+                yield path
 
     if include_fan:
         # Simple case: zip everything as-is
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
-            for path in sorted(archive.rglob("*")):
-                if path.is_file():
-                    arcname = path.relative_to(archive)
-                    zf.write(path, arcname)
+            for path in archive_files():
+                arcname = path.relative_to(archive)
+                zf.write(path, arcname)
         print(f"Exported {out} ({out.stat().st_size // 1024 // 1024}MB)", flush=True)
         return
 
     # Fan-stripped mode: rewrite JSONL files to exclude fan messages
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
-        for path in sorted(archive.rglob("*")):
-            if not path.is_file():
-                continue
+        for path in archive_files():
             arcname = str(path.relative_to(archive))
 
             if path.name == "messages.jsonl":

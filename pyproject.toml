@@ -17,6 +17,7 @@ test = ["pytest>=7"]
 
 [project.scripts]
 fromm-archiver = "fromm_archiver.cli:main"
+fromm-viewer = "fromm_viewer.__main__:main"
 
 [tool.setuptools.packages.find]
-include = ["fromm_archiver*"]
+include = ["fromm_archiver*", "fromm_viewer*"]

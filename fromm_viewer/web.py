@@ -585,7 +585,7 @@ async function loadMedia(slug) {
 function renderMediaScreen(items) {
   const filterEl = document.getElementById('media-filter');
   const gridEl = document.getElementById('media-grid');
-  if (!items.length) { filterEl.innerHTML=''; grid.innerHTML='<div class="empty">No media in this room.</div>'; return; }
+  if (!items.length) { filterEl.innerHTML=''; gridEl.innerHTML='<div class="empty">No media in this room.</div>'; return; }
   const types = ['all','image','video','sound','emoticon'];
   const counts = {}; for (const it of items) counts[it.type] = (counts[it.type]||0)+1;
   const visible = types.filter(t => t==='all' || counts[t]);

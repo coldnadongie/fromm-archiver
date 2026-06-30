@@ -210,8 +210,11 @@ def main(argv: list[str] | None = None) -> int:
         if collected:
             print(f"\r  fetched {len(collected)} messages                    ", file=sys.stderr)
 
-        stats = write_jsonl(args.output, room, collected)
+        write_jsonl(args.output, room, collected)
         total_messages += len(collected)
+        room_path = room_dir(args.output, room)
+        room_media = 0
+        write_room_meta(room_path, room, len(collected), room_media)
 
         if not args.no_media:
             def _media_progress(done, total, b):
@@ -224,10 +227,10 @@ def main(argv: list[str] | None = None) -> int:
             profile_bytes = archive_room_profile_pics(
                 args.output, room, timeout=args.media_timeout
             )
+            room_media = count
             total_media += count
             total_media_bytes += bytes_dl + profile_bytes
-
-        write_room_meta(room_dir(args.output, room), room, len(collected), total_media)
+            write_room_meta(room_path, room, len(collected), room_media)
 
     write_manifest(
         args.output,

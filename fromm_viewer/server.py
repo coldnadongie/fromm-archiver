@@ -102,7 +102,16 @@ class ArchiveHandler(BaseHTTPRequestHandler):
             return
 
         query = up.parse_qs(up.urlparse(self.path).query)
-        limit = min(int(query.get("limit", ["100"])[0]), 500)
+        raw_limit = query.get("limit", ["100"])[0]
+        try:
+            limit = int(raw_limit)
+        except (TypeError, ValueError):
+            self._send_json(400, {"error": "limit must be an integer"})
+            return
+        if limit < 1:
+            self._send_json(400, {"error": "limit must be at least 1"})
+            return
+        limit = min(limit, 500)
         before = query.get("before", [None])[0]
         after = query.get("after", [None])[0]
 

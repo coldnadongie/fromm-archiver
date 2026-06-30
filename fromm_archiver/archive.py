@@ -75,21 +75,43 @@ def write_manifest(root: Path, *, account: str | None, room_count: int, message_
 def write_room_meta(path: Path, room: ChatRoom, message_count: int, media_count: int) -> None:
     """Drop a small meta.json alongside the message files."""
     path.mkdir(parents=True, exist_ok=True)
+    meta_file = path / "meta.json"
+    existing: dict[str, Any] = {}
+    if meta_file.exists():
+        try:
+            loaded = json.loads(meta_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                existing = loaded
+        except json.JSONDecodeError:
+            existing = {}
+
+    host_profile_url = room.host_profile_url
+    host_profile_url_original = ""
+    existing_profile = str(existing.get("hostProfileUrl") or "")
+    existing_profile_original = str(existing.get("hostProfileUrl_original") or "")
+    if (
+        existing_profile
+        and not existing_profile.startswith("http")
+        and existing_profile_original == room.host_profile_url
+    ):
+        host_profile_url = existing_profile
+        host_profile_url_original = existing_profile_original
+
     meta = {
         "hostChatRoomId": room.host_chat_room_id,
         "chatRoomName": room.chat_room_name,
         "hostNick": room.host_nick,
         "hostUserId": room.host_user_id,
         "fanNick": room.nick,
-        "hostProfileUrl": room.host_profile_url,
+        "hostProfileUrl": host_profile_url,
         "roomId": room.id,
         "messageCount": message_count,
         "mediaCount": media_count,
         "archivedAt": datetime.now(timezone.utc).isoformat(),
     }
-    (path / "meta.json").write_text(
-        json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
+    if host_profile_url_original:
+        meta["hostProfileUrl_original"] = host_profile_url_original
+    meta_file.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 @dataclass
