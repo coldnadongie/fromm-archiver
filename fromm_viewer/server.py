@@ -264,12 +264,16 @@ class ArchiveHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype or "application/octet-stream")
         self.send_header("Content-Length", str(size))
         self.end_headers()
-        with target.open("rb") as fh:
-            while True:
-                chunk = fh.read(64 * 1024)
-                if not chunk:
-                    break
-                self.wfile.write(chunk)
+        try:
+            with target.open("rb") as fh:
+                while True:
+                    chunk = fh.read(64 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+        except (ConnectionResetError, BrokenPipeError):
+            # Client closed the connection (scrolling away, tab closed, etc.)
+            pass
 
     def _send_json(self, status: int, payload: dict) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
