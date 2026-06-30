@@ -34,7 +34,32 @@ Options:
 python -m fromm_viewer --archive ./archive
 ```
 
-Opens at `http://127.0.0.1:7215`. Use `--host 0.0.0.0` to access from your phone on the same network.
+Prints all reachable URLs (localhost + LAN IP). Opens at `http://127.0.0.1:7215`.
+
+Options:
+
+```bash
+--port <n>               Port number (default: 7215)
+--no-fan                 Hide your messages from the viewer
+```
+
+## Share an archive
+
+Export a zip that works standalone on any device — no login or credentials needed:
+
+```bash
+# Full archive (includes your messages)
+python -m fromm_viewer --archive ./archive --export-zip shared.zip
+
+# Share-friendly (artist messages only, yours stripped out)
+python -m fromm_viewer --archive ./archive --no-fan --export-zip shared.zip
+```
+
+The recipient extracts the zip and runs:
+
+```bash
+python -m fromm_viewer --archive ./extracted-folder
+```
 
 ## Output
 
