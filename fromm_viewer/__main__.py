@@ -1,8 +1,33 @@
 """Run the viewer as a module: python -m fromm_viewer --archive ./fromm-archive"""
 import argparse
+import socket
 import sys
 
 from .server import run
+
+
+def _local_ips():
+    """Get all LAN-facing IPv4 addresses for this machine."""
+    ips = []
+    try:
+        hostname = socket.gethostname()
+        for info in socket.getaddrinfo(hostname, None, socket.AF_INET):
+            ip = info[4][0]
+            if not ip.startswith("127.") and ip not in ips:
+                ips.append(ip)
+    except Exception:
+        pass
+    # Fallback: connect a dummy socket to find the primary LAN IP
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        if ip not in ips and not ip.startswith("127."):
+            ips.insert(0, ip)
+    except Exception:
+        pass
+    return ips
 
 
 def main(argv=None):
@@ -11,25 +36,19 @@ def main(argv=None):
         description="Browse a fromm chat archive in your browser.",
     )
     parser.add_argument(
-        "--archive",
-        "-a",
-        default="./fromm-archive",
+        "--archive", "-a", default="./fromm-archive",
         help="Path to the archive directory (default: ./fromm-archive).",
     )
     parser.add_argument(
-        "--host",
-        default="127.0.0.1",
-        help="Bind address (default: 127.0.0.1). Use 0.0.0.0 to expose on LAN.",
+        "--host", default="0.0.0.0",
+        help="Bind address (default: 0.0.0.0, accessible on LAN).",
     )
     parser.add_argument(
-        "--port",
-        "-p",
-        type=int,
-        default=7215,
+        "--port", "-p", type=int, default=7215,
         help="Port to listen on (default: 7215).",
     )
     args = parser.parse_args(argv)
-    run(args.archive, host=args.host, port=args.port)
+    run(args.archive, host=args.host, port=args.port, ip_printer=_local_ips)
     return 0
 
 

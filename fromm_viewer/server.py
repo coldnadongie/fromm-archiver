@@ -275,7 +275,7 @@ class ArchiveHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def run(archive_dir: str | Path, *, host: str = "127.0.0.1", port: int = 7215) -> None:
+def run(archive_dir: str | Path, *, host: str = "0.0.0.0", port: int = 7215, ip_printer=None) -> None:
     """Serve an archive directory. Blocks until interrupted."""
     store = ArchiveStore(Path(archive_dir))
     ArchiveHandler.store = store  # type: ignore[attr-defined]
@@ -286,11 +286,20 @@ def run(archive_dir: str | Path, *, host: str = "127.0.0.1", port: int = 7215) -
     mimetypes.add_type("video/mp4", ".mp4")
 
     server = ThreadingHTTPServer((host, port), ArchiveHandler)
-    url = f"http://{host}:{port}"
-    print(f"fromm viewer serving {store.root} at {url}", flush=True)
+    print(f"fromm viewer serving {store.root}", flush=True)
     print(f"  {len(store.rooms)} room(s), {store.manifest.message_count} message(s) archived", flush=True)
-    if store.manifest.exported_at:
-        print(f"  archive built {store.manifest.exported_at}", flush=True)
+
+    # Print all reachable URLs
+    print(flush=True)
+    print("Open in your browser:", flush=True)
+    print(f"  http://127.0.0.1:{port}", flush=True)
+    if host == "0.0.0.0" and ip_printer:
+        for ip in ip_printer():
+            print(f"  http://{ip}:{port}", flush=True)
+    elif host not in ("127.0.0.1", "0.0.0.0"):
+        print(f"  http://{host}:{port}", flush=True)
+    print(flush=True)
+
     try:
         server.serve_forever()
     except KeyboardInterrupt:
