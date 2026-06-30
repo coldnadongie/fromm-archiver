@@ -116,6 +116,53 @@ def _select_rooms(rooms, filters):
     return out
 
 
+def _download_media_with_progress(root, room, bar, *, timeout=60):
+    """Download media for a room, ticking the progress bar per file."""
+    from .archive import _download, _content_addressed_path, _media_urls_for, _set_nested, room_dir
+    import json
+
+    out_dir = room_dir(root, room)
+    jsonl = out_dir / "messages.jsonl"
+    if not jsonl.exists():
+        return 0, 0
+    media_root = out_dir / "media"
+
+    rows = []
+    for line in jsonl.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+
+    downloaded = 0
+    bytes_total = 0
+    for row in rows:
+        for field_path, url in list(_media_urls_for(row)):
+            local = _content_addressed_path(media_root, url, row.get("type"))
+            try:
+                size = _download(url, local, timeout=timeout)
+            except Exception:
+                bar.update(1)
+                continue
+            if size:
+                downloaded += 1
+                bytes_total += size
+            rel = local.relative_to(root)
+            _set_nested(row, field_path, str(rel).replace("\\", "/"))
+            _set_nested(row, f"{field_path}_original", url)
+            bar.update(1)
+
+    tmp = jsonl.with_suffix(".jsonl.tmp")
+    with tmp.open("w", encoding="utf-8") as fh:
+        for row in rows:
+            fh.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+    tmp.replace(jsonl)
+    return downloaded, bytes_total
+
+
 def _human_bytes(n: int) -> str:
     for unit in ("B", "KB", "MB", "GB"):
         if n < 1024 or unit == "GB":
@@ -191,25 +238,17 @@ def main(argv: list[str] | None = None) -> int:
         label = room.chat_room_name or room.host_nick or room.host_chat_room_id
         print(f"\n[{idx}/{len(rooms)}] {label}", file=sys.stderr)
 
-        # Fetch all messages with a progress bar
+        # Fetch messages with per-message progress
         collected = []
         if tqdm:
-            # We don't know the total upfront, so show a rolling bar with
-            # the page count and messages fetched so far.
-            with tqdm(desc="  messages", unit="pg", file=sys.stderr, leave=True) as bar:
+            with tqdm(desc="  fetching", unit="msg", file=sys.stderr, leave=True) as bar:
                 for msg in client.iter_all_messages(
                     room.host_chat_room_id,
                     max_messages=args.limit_per_room,
                     page_delay=args.page_delay,
                 ):
                     collected.append(msg)
-                    # Update the postfix with the current count
-                    bar.set_postfix(msgs=len(collected))
-                    # Tick once per page (approx: tick every 100 messages)
-                    if len(collected) % 100 == 0:
-                        bar.update(1)
-                # Final tick for any remainder
-                bar.update(1)
+                    bar.update(1)
         else:
             collected = list(client.iter_all_messages(
                 room.host_chat_room_id,
@@ -218,21 +257,40 @@ def main(argv: list[str] | None = None) -> int:
             ))
 
         stats = write_jsonl(args.output, room, collected)
-        print(f"  {stats.messages_written} new, {stats.skipped_duplicates} dup", file=sys.stderr)
         total_messages += len(collected)
 
         if not args.no_media:
-            print(f"  downloading media...", file=sys.stderr)
-            count, bytes_dl = download_media_for_room(
-                args.output, room, timeout=args.media_timeout
-            )
+            # Download media with per-file progress
+            if tqdm:
+                # Pre-scan to count how many media files we need
+                from .archive import _media_urls_for
+                import json as _json
+                jsonl_path = room_dir(args.output, room) / "messages.jsonl"
+                media_count = 0
+                if jsonl_path.exists():
+                    for line in jsonl_path.read_text(encoding="utf-8").splitlines():
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            row = _json.loads(line)
+                            media_count += len(list(_media_urls_for(row)))
+                        except _json.JSONDecodeError:
+                            continue
+                with tqdm(desc="  media", total=media_count, unit="file", file=sys.stderr, leave=True) as bar:
+                    count, bytes_dl = _download_media_with_progress(
+                        args.output, room, bar, timeout=args.media_timeout
+                    )
+                    bar.set_postfix(size=_human_bytes(bytes_dl))
+            else:
+                count, bytes_dl = download_media_for_room(
+                    args.output, room, timeout=args.media_timeout
+                )
             profile_bytes = archive_room_profile_pics(
                 args.output, room, timeout=args.media_timeout
             )
             total_media += count
             total_media_bytes += bytes_dl + profile_bytes
-            if count:
-                print(f"  {count} files ({_human_bytes(bytes_dl)})", file=sys.stderr)
 
         write_room_meta(room_dir(args.output, room), room, len(collected), total_media)
 
