@@ -44,10 +44,13 @@ class ArchiveHandler(BaseHTTPRequestHandler):
             slug = urllib.parse.unquote(path[len("/api/rooms/") : -len("/media")])
             self._serve_room_media(slug)
         elif path.startswith("/api/rooms/") and path.endswith("/search"):
-            # /api/rooms/<slug>/search?q=<query>  (query parsed inside handler)
             slug = urllib.parse.unquote(path[len("/api/rooms/") : -len("/search")])
             query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("q", [""])[0]
             self._serve_room_search(slug, query)
+        elif path.startswith("/api/rooms/") and path.endswith("/jump-date"):
+            slug = urllib.parse.unquote(path[len("/api/rooms/") : -len("/jump-date")])
+            date = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("date", [""])[0]
+            self._serve_jump_date(slug, date)
         elif path.startswith("/media/"):
             self._serve_media(path[len("/media/") :])
         else:
@@ -101,31 +104,42 @@ class ArchiveHandler(BaseHTTPRequestHandler):
         query = up.parse_qs(up.urlparse(self.path).query)
         limit = min(int(query.get("limit", ["100"])[0]), 500)
         before = query.get("before", [None])[0]
-        start_at = query.get("findStartAt", [None])[0]
+        after = query.get("after", [None])[0]
 
         all_messages = list(self.store.messages(room))
+        if not self.include_fan:
+            all_messages = [m for m in all_messages if m.user_type != "fan"]
+
+        # 'before' cursor: paginate backwards (older messages)
         if before:
             all_messages = [m for m in all_messages if m.created_at < before]
-        if start_at:
-            all_messages = [m for m in all_messages if m.created_at >= start_at]
-            # When jumping to a date, we want the oldest messages from that
-            # date onward (first page), not the newest.
+            page = all_messages[-limit:] if limit < len(all_messages) else all_messages
+            has_older = len(all_messages) > len(page)
+            has_newer = True
+        # 'after' cursor: paginate forwards (newer messages after a date jump)
+        elif after:
+            all_messages = [m for m in all_messages if m.created_at > after]
             page = all_messages[:limit]
+            has_older = True
+            has_newer = len(all_messages) > len(page)
+        # Default: newest page
         else:
             page = all_messages[-limit:] if limit < len(all_messages) else all_messages
-        if not self.include_fan:
-            page = [m for m in page if m.user_type != "fan"]
-            all_messages = [m for m in all_messages if m.user_type != "fan"]
-        serialized = [self._serialize_message(m) for m in page]
+            has_older = len(all_messages) > len(page)
+            has_newer = False
 
-        has_more = len(all_messages) > len(page)
+        serialized = [self._serialize_message(m) for m in page]
         oldest = serialized[0]["createdAt"] if serialized else None
+        newest = serialized[-1]["createdAt"] if serialized else None
 
         self._send_json(200, {
             "room": room.label,
             "messages": serialized,
-            "hasMore": has_more,
+            "hasMore": has_older,
+            "hasOlder": has_older,
+            "hasNewer": has_newer,
             "oldestTimestamp": oldest,
+            "newestTimestamp": newest,
             "totalCount": room.message_count,
         })
 
@@ -143,6 +157,21 @@ class ArchiveHandler(BaseHTTPRequestHandler):
         # newest first
         media_items.sort(key=lambda m: m.get("createdAt", ""), reverse=True)
         self._send_json(200, {"room": room.label, "media": media_items})
+
+    def _serve_jump_date(self, slug: str, date: str) -> None:
+        """Find the closest message date at or after the picked date."""
+        room = self.store.room_by_slug(slug)
+        if room is None:
+            self._send_json(404, {"error": "unknown room"})
+            return
+        target = date[:10]
+        found = None
+        for msg in self.store.messages(room):
+            d = msg.created_at[:10]
+            if d and d >= target:
+                found = d
+                break
+        self._send_json(200, {"date": found, "requested": target})
 
     def _serve_room_search(self, slug: str, query: str) -> None:
         """Search all messages in a room for a text query.

@@ -504,7 +504,7 @@ async function loadNewerMessages() {
   // Fetch messages newer than our newest, using 'before' from the end of the room
   // Actually we need messages AFTER newestTimestamp. The API doesn't have an 'after'
   // param, so we fetch with findStartAt and take the ones we don't have yet.
-  const res = await fetch(`/api/rooms/${encodeURIComponent(currentRoom.slug)}/messages?limit=100&findStartAt=${encodeURIComponent(newestTimestamp)}`);
+  const res = await fetch(`/api/rooms/${encodeURIComponent(currentRoom.slug)}/messages?limit=100&after=${encodeURIComponent(newestTimestamp)}`);
   const data = await res.json();
   const newer = (data.messages || []).filter(m => m.createdAt > newestTimestamp);
   if (newer.length) {
@@ -685,52 +685,135 @@ function toggleDatePicker() {
   } else {
     closeSearch();
     bar.classList.add('open');
-    // Set default to the newest message date
-    if (currentMessages.length) {
-      const newest = currentMessages[currentMessages.length - 1];
-      document.getElementById('date-picker').value = (newest.createdAt || '').slice(0, 10);
-    }
   }
 }
 
-function jumpToDate(dateStr) {
-  if (!dateStr || !currentMessages.length) return;
+async function jumpToDate(dateStr) {
+  if (!dateStr || !currentRoom) return;
   dateFilter = dateStr;
-  rerenderChatFromDate(dateStr);
+  const messagesEl = document.getElementById('messages');
+  messagesEl.innerHTML = '<div class="empty">jumping...</div>';
+
+  // Find the closest available date at or after the picked date
+  const jumpRes = await fetch(`/api/rooms/${encodeURIComponent(currentRoom.slug)}/jump-date?date=${encodeURIComponent(dateStr)}`);
+  const jumpData = await jumpRes.json();
+  if (!jumpData.date) {
+    messagesEl.innerHTML = '<div class="empty">No messages from ' + dateStr + ' onward.</div>';
+    return;
+  }
+
+  // Fetch the first page of messages from that date onward
+  // Use the day before as 'after' cursor so we get messages >= target date
+  const targetDate = new Date(jumpData.date + 'T00:00:00.000Z');
+  targetDate.setDate(targetDate.getDate() - 1);
+  const afterISO = targetDate.toISOString();
+  const res = await fetch(`/api/rooms/${encodeURIComponent(currentRoom.slug)}/messages?limit=100&after=${encodeURIComponent(afterISO)}`);
+  const data = await res.json();
+  let msgs = data.messages || [];
+  if (!settings.showFan) msgs = msgs.filter(m => m.userType !== 'fan');
+
+  currentMessages = msgs;
+  hasMoreMessages = data.hasOlder || false;
+  hasNewerMessages = data.hasNewer || false;
+  oldestTimestamp = msgs.length ? msgs[0].createdAt : null;
+  newestTimestamp = msgs.length ? msgs[msgs.length - 1].createdAt : null;
+  loadingMoreMessages = false;
+
+  renderMessages(msgs, messagesEl, currentRoom);
+  setTimeout(() => { messagesEl.scrollTop = 0; }, 200);
 }
 
 function clearDateFilter() {
   dateFilter = null;
   document.getElementById('date-bar').classList.remove('open');
   document.getElementById('date-picker').value = '';
-  rerenderChat();
+  // Reload the room from scratch (newest page)
+  if (currentRoom) {
+    loadRoom(currentRoom.slug).then(() => {
+      rerenderChat();
+      setupScrollPagination();
+    });
+  }
 }
 
-async function rerenderChatFromDate(dateStr) {
+// ===== Pagination (both directions) =====
+async function loadMoreMessages() {
+  // Load OLDER messages (scroll up)
+  if (loadingMoreMessages || !hasMoreMessages || !currentRoom || !oldestTimestamp) return;
+  loadingMoreMessages = true;
   const messagesEl = document.getElementById('messages');
-  messagesEl.innerHTML = '<div class="empty">jumping to ' + dateStr + '...</div>';
+  const prevScrollHeight = messagesEl.scrollHeight;
+  const prevScrollTop = messagesEl.scrollTop;
 
-  const startISO = dateStr + 'T00:00:00.000Z';
-  const res = await fetch(`/api/rooms/${encodeURIComponent(currentRoom.slug)}/messages?limit=100&findStartAt=${encodeURIComponent(startISO)}`);
+  const res = await fetch(`/api/rooms/${encodeURIComponent(currentRoom.slug)}/messages?limit=100&before=${encodeURIComponent(oldestTimestamp)}`);
   const data = await res.json();
-  let msgs = data.messages || [];
-  if (!settings.showFan) msgs = msgs.filter(m => m.userType !== 'fan');
-
-  if (!msgs.length) {
-    messagesEl.innerHTML = '<div class="empty">No messages from ' + dateStr + ' onward.</div>';
-    return;
+  const older = data.messages || [];
+  if (older.length) {
+    currentMessages = [...older, ...currentMessages];
+    hasMoreMessages = data.hasOlder || false;
+    oldestTimestamp = currentMessages[0].createdAt;
+  } else {
+    hasMoreMessages = false;
   }
+  hasNewerMessages = true;
 
-  // Replace current messages with this page and set up both-direction pagination
-  currentMessages = msgs;
-  hasMoreMessages = false;  // we jumped past older messages, don't auto-load them
-  hasNewerMessages = data.hasMore || false;
-  newestTimestamp = msgs.length ? msgs[msgs.length - 1].createdAt : null;
-  oldestTimestamp = msgs.length ? msgs[0].createdAt : null;
+  renderMessagesFiltered(messagesEl);
+  requestAnimationFrame(() => {
+    const newScrollHeight = messagesEl.scrollHeight;
+    messagesEl.scrollTop = prevScrollTop + (newScrollHeight - prevScrollHeight);
+  });
   loadingMoreMessages = false;
+}
 
+async function loadNewerMessages() {
+  // Load NEWER messages (scroll down, after date jump)
+  if (loadingMoreMessages || !hasNewerMessages || !currentRoom || !newestTimestamp) return;
+  loadingMoreMessages = true;
+  const messagesEl = document.getElementById('messages');
+  const prevScrollHeight = messagesEl.scrollHeight;
+  const prevScrollTop = messagesEl.scrollTop;
+
+  const res = await fetch(`/api/rooms/${encodeURIComponent(currentRoom.slug)}/messages?limit=100&after=${encodeURIComponent(newestTimestamp)}`);
+  const data = await res.json();
+  const newer = data.messages || [];
+  if (newer.length) {
+    currentMessages = [...currentMessages, ...newer];
+    hasNewerMessages = data.hasNewer || false;
+    newestTimestamp = currentMessages[currentMessages.length - 1].createdAt;
+  } else {
+    hasNewerMessages = false;
+  }
+  hasMoreMessages = true;
+
+  renderMessagesFiltered(messagesEl);
+  requestAnimationFrame(() => {
+    messagesEl.scrollTop = prevScrollTop;
+  });
+  loadingMoreMessages = false;
+}
+
+function renderMessagesFiltered(messagesEl) {
+  let msgs = currentMessages;
+  if (!settings.showFan) msgs = msgs.filter(m => m.userType !== 'fan');
+  if (searchActive) {
+    const q = (document.getElementById('search-input').value || '').toLowerCase().trim();
+    if (q) msgs = msgs.filter(m => !m.deletedAt && (m.content||'').toLowerCase().includes(q));
+  }
   renderMessages(msgs, messagesEl, currentRoom);
-  setTimeout(() => { messagesEl.scrollTop = 0; }, 200);
+}
+
+function setupScrollPagination() {
+  const messagesEl = document.getElementById('messages');
+  messagesEl.onscroll = () => {
+    if (searchActive) return;
+    const el = messagesEl;
+    if (el.scrollTop < 100 && !loadingMoreMessages && hasMoreMessages) {
+      loadMoreMessages();
+    }
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 100 && !loadingMoreMessages && hasNewerMessages) {
+      loadNewerMessages();
+    }
+  };
 }
 
 loadRooms();
